@@ -1,0 +1,29 @@
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Environment variables & secrets
+.env
+
+# Python cache & bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Audio temporary files
+*.wav
+*.mp3
+
+# Local database & SQLite sidecars
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Daily conversation logs
+logs/
+
+# OS metadata
+.DS_Store
+Thumbs.db

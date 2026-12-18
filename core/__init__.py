@@ -1,0 +1,199 @@
+"""Core engine headless untuk asisten pribadi AI June."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable
+from enum import Enum
+
+from core import config
+from core.brain import Brain
+from core.config import validate_config
+from core.ear import Ear
+from core.memory import Memory
+from core.mouth import Mouth
+
+logger = logging.getLogger(__name__)
+
+
+class AssistantState(str, Enum):
+    """Status siklus kerja asisten yang mudah disambungkan ke UI di masa depan."""
+
+    IDLE = "idle"
+    LISTENING = "listening"
+    TRANSCRIBING = "transcribing"
+    THINKING = "thinking"
+    SPEAKING = "speaking"
+    ERROR = "error"
+
+
+class JuneEngine:
+    """Orkestrator headless yang menghubungkan Ear, Brain, Mouth, dan Memory."""
+
+    def __init__(
+        self,
+        memory: Memory | None = None,
+        ear: Ear | None = None,
+        brain: Brain | None = None,
+        mouth: Mouth | None = None,
+        tools: list[Callable[..., object]] | None = None,
+        on_state_change: Callable[[AssistantState], None] | None = None,
+        on_user_text: Callable[[str], None] | None = None,
+        on_assistant_text: Callable[[str], None] | None = None,
+        on_error: Callable[[Exception], None] | None = None,
+    ) -> None:
+        self.memory = memory or Memory()
+        self.ear = ear or Ear()
+        self.brain = brain or Brain(memory=self.memory, tools=tools)
+        self.mouth = mouth or Mouth()
+
+        self._on_state_change = on_state_change
+        self._on_user_text = on_user_text
+        self._on_assistant_text = on_assistant_text
+        self._on_error = on_error
+        self.state = AssistantState.IDLE
+
+    def _set_state(self, new_state: AssistantState) -> None:
+        self.state = new_state
+        if self._on_state_change is not None:
+            self._on_state_change(new_state)
+
+    def _emit_error(self, exc: Exception) -> None:
+        self._set_state(AssistantState.ERROR)
+        if self._on_error is not None:
+            self._on_error(exc)
+
+    def process_text(self, user_text: str, speak: bool = True) -> str:
+        """Proses input teks secara sinkron dan opsional bacakan respons via TTS."""
+        cleaned = user_text.strip()
+        if not cleaned:
+            raise ValueError("Input teks tidak boleh kosong.")
+
+        try:
+            if self._on_user_text is not None:
+                self._on_user_text(cleaned)
+
+            self._set_state(AssistantState.THINKING)
+            reply = self.brain.think(cleaned)
+            if self._on_assistant_text is not None:
+                self._on_assistant_text(reply)
+
+            if speak:
+                self._set_state(AssistantState.SPEAKING)
+                self.mouth.speak(reply)
+
+            self._set_state(AssistantState.IDLE)
+            return reply
+        except Exception as exc:
+            self._emit_error(exc)
+            raise
+
+    async def process_text_async(self, user_text: str, speak: bool = True) -> str:
+        """Proses input teks secara async (non-blocking untuk UI/event loop)."""
+        cleaned = user_text.strip()
+        if not cleaned:
+            raise ValueError("Input teks tidak boleh kosong.")
+
+        try:
+            if self._on_user_text is not None:
+                self._on_user_text(cleaned)
+
+            self._set_state(AssistantState.THINKING)
+            reply = await asyncio.to_thread(self.brain.think, cleaned)
+            if self._on_assistant_text is not None:
+                self._on_assistant_text(reply)
+
+            if speak:
+                self._set_state(AssistantState.SPEAKING)
+                await self.mouth.speak_async(reply)
+
+            self._set_state(AssistantState.IDLE)
+            return reply
+        except Exception as exc:
+            self._emit_error(exc)
+            raise
+
+    def listen_and_respond(self, speak: bool = True) -> tuple[str, str] | None:
+        """Jalankan satu siklus penuh suara: rekam -> STT -> Gemini -> TTS."""
+        try:
+            self._set_state(AssistantState.LISTENING)
+            audio_path = self.ear.record_audio()
+            if audio_path is None:
+                self._set_state(AssistantState.IDLE)
+                return None
+
+            self._set_state(AssistantState.TRANSCRIBING)
+            user_text = self.ear.transcribe(audio_path, cleanup=True)
+            if not user_text:
+                self._set_state(AssistantState.IDLE)
+                return None
+
+            if self._on_user_text is not None:
+                self._on_user_text(user_text)
+
+            self._set_state(AssistantState.THINKING)
+            reply = self.brain.think(user_text)
+            if self._on_assistant_text is not None:
+                self._on_assistant_text(reply)
+
+            if speak:
+                self._set_state(AssistantState.SPEAKING)
+                self.mouth.speak(reply)
+
+            self._set_state(AssistantState.IDLE)
+            return user_text, reply
+        except Exception as exc:
+            self._emit_error(exc)
+            raise
+
+    async def listen_and_respond_async(self, speak: bool = True) -> tuple[str, str] | None:
+        """Versi async dari listen_and_respond untuk integrasi UI atau daemon."""
+        try:
+            self._set_state(AssistantState.LISTENING)
+            audio_path = await asyncio.to_thread(self.ear.record_audio)
+            if audio_path is None:
+                self._set_state(AssistantState.IDLE)
+                return None
+
+            self._set_state(AssistantState.TRANSCRIBING)
+            user_text = await asyncio.to_thread(self.ear.transcribe, audio_path, True)
+            if not user_text:
+                self._set_state(AssistantState.IDLE)
+                return None
+
+            if self._on_user_text is not None:
+                self._on_user_text(user_text)
+
+            self._set_state(AssistantState.THINKING)
+            reply = await asyncio.to_thread(self.brain.think, user_text)
+            if self._on_assistant_text is not None:
+                self._on_assistant_text(reply)
+
+            if speak:
+                self._set_state(AssistantState.SPEAKING)
+                await self.mouth.speak_async(reply)
+
+            self._set_state(AssistantState.IDLE)
+            return user_text, reply
+        except Exception as exc:
+            self._emit_error(exc)
+            raise
+
+    def shutdown(self) -> None:
+        """Lepaskan seluruh resource audio saat engine dimatikan."""
+        self.mouth.close()
+        self._set_state(AssistantState.IDLE)
+        logger.debug("JuneEngine dimatikan dengan bersih.")
+
+
+__all__ = [
+    "AssistantState",
+    "Brain",
+    "Ear",
+    "JuneEngine",
+    "Memory",
+    "Mouth",
+    "config",
+    "validate_config",
+]
