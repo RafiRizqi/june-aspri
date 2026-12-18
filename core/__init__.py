@@ -45,11 +45,13 @@ class JuneEngine:
         tools: list[Callable[..., object]] | None = None,
         follow_up_timeout: float = FOLLOW_UP_TIMEOUT,
         post_speak_cooldown: float = POST_SPEAK_COOLDOWN,
+        shutdown_check: Callable[[], bool] | None = None,
         on_state_change: Callable[[AssistantState], None] | None = None,
         on_wake_word: Callable[[str], None] | None = None,
         on_user_text: Callable[[str], None] | None = None,
         on_assistant_text: Callable[[str], None] | None = None,
         on_error: Callable[[Exception], None] | None = None,
+        on_shutdown_requested: Callable[[], None] | None = None,
     ) -> None:
         self.memory = memory or Memory()
         self.ear = ear or Ear()
@@ -58,13 +60,35 @@ class JuneEngine:
         self.wakeword = wakeword
         self.follow_up_timeout = follow_up_timeout
         self.post_speak_cooldown = post_speak_cooldown
+        self._shutdown_check = shutdown_check
+        self._shutdown_event = threading.Event()
 
         self._on_state_change = on_state_change
         self._on_wake_word = on_wake_word
         self._on_user_text = on_user_text
         self._on_assistant_text = on_assistant_text
         self._on_error = on_error
+        self._on_shutdown_requested = on_shutdown_requested
         self.state = AssistantState.IDLE
+
+    @property
+    def should_shutdown(self) -> bool:
+        """True jika penutupan June diminta lewat engine atau tool suara."""
+        return self._shutdown_event.is_set() or bool(
+            self._shutdown_check is not None and self._shutdown_check()
+        )
+
+    def request_shutdown(self) -> None:
+        """Tandai agar loop engine berhenti setelah giliran aktif selesai."""
+        self._shutdown_event.set()
+
+    def clear_shutdown(self) -> None:
+        """Reset flag shutdown internal engine."""
+        self._shutdown_event.clear()
+
+    def _notify_if_shutdown(self) -> None:
+        if self.should_shutdown and self._on_shutdown_requested is not None:
+            self._on_shutdown_requested()
 
     def ensure_wake_word_ready(
         self,
@@ -118,6 +142,7 @@ class JuneEngine:
                 self.mouth.speak(reply)
 
             self._set_state(AssistantState.IDLE)
+            self._notify_if_shutdown()
             return reply
         except Exception as exc:
             self._emit_error(exc)
@@ -143,6 +168,7 @@ class JuneEngine:
                 await self.mouth.speak_async(reply)
 
             self._set_state(AssistantState.IDLE)
+            self._notify_if_shutdown()
             return reply
         except Exception as exc:
             self._emit_error(exc)
@@ -178,10 +204,11 @@ class JuneEngine:
             if speak:
                 self._set_state(AssistantState.SPEAKING)
                 self.mouth.speak(reply)
-                if self.post_speak_cooldown > 0:
+                if self.post_speak_cooldown > 0 and not self.should_shutdown:
                     time.sleep(self.post_speak_cooldown)
 
             self._set_state(AssistantState.IDLE)
+            self._notify_if_shutdown()
             return user_text, reply
         except Exception as exc:
             self._emit_error(exc)
@@ -219,10 +246,11 @@ class JuneEngine:
             if speak:
                 self._set_state(AssistantState.SPEAKING)
                 await self.mouth.speak_async(reply)
-                if self.post_speak_cooldown > 0:
+                if self.post_speak_cooldown > 0 and not self.should_shutdown:
                     await asyncio.sleep(self.post_speak_cooldown)
 
             self._set_state(AssistantState.IDLE)
+            self._notify_if_shutdown()
             return user_text, reply
         except Exception as exc:
             self._emit_error(exc)
@@ -250,6 +278,8 @@ class JuneEngine:
         while stop_event is None or not stop_event.is_set():
             timeout = self.ear.start_speech_timeout if is_first_turn else self.follow_up_timeout
             result = self.listen_and_respond(speak=speak, start_speech_timeout=timeout)
+            if self.should_shutdown:
+                return False
             if result is None:
                 break
             is_first_turn = False

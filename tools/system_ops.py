@@ -6,6 +6,7 @@ import difflib
 import os
 import shutil
 import subprocess
+import threading
 import webbrowser
 import winreg
 from datetime import datetime
@@ -13,6 +14,18 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from tools import default_registry
+
+_shutdown_event = threading.Event()
+
+
+def is_shutdown_requested() -> bool:
+    """Periksa apakah user telah meminta untuk mematikan June lewat perintah suara."""
+    return _shutdown_event.is_set()
+
+
+def clear_shutdown_request() -> None:
+    """Reset status permintaan shutdown (misalnya saat engine baru dijalankan)."""
+    _shutdown_event.clear()
 
 _DETACHED_FLAGS = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
     subprocess, "CREATE_NEW_PROCESS_GROUP", 0
@@ -310,3 +323,20 @@ def get_current_datetime() -> str:
     hari = _HARI_ID[now.weekday()]
     bulan = _BULAN_ID[now.month]
     return f"Sekarang hari {hari}, {now.day} {bulan} {now.year}, jam {now.strftime('%H:%M')}."
+
+
+@default_registry.register
+def shutdown_assistant() -> str:
+    """Mematikan program asisten June sendiri secara aman.
+
+    HANYA panggil tool ini jika user secara eksplisit meminta untuk mematikan,
+    menonaktifkan, atau keluar dari June/program asisten ini sendiri (misalnya
+    "matikan June", "matiin program ini", atau "tidur dulu, keluar"). JANGAN
+    panggil tool ini jika user hanya meminta menutup aplikasi lain seperti Chrome,
+    Notepad, atau Spotify.
+    """
+    _shutdown_event.set()
+    return (
+        "Permintaan mematikan June diterima. "
+        "Ucapkan perpisahan singkat dan hangat sebelum aplikasi ditutup."
+    )

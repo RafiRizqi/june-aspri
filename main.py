@@ -7,7 +7,7 @@ import logging
 import sys
 
 from core import AssistantState, Ear, JuneEngine, validate_config
-from tools import get_registered_tools
+from tools import clear_shutdown_request, get_registered_tools, is_shutdown_requested
 
 _STATE_LABELS = {
     AssistantState.STANDBY: "[June] Standby — panggil 'Hey June', 'Hai June', atau 'Halo June'...",
@@ -112,6 +112,8 @@ def _run_text_loop(engine: JuneEngine, speak: bool) -> None:
             engine.process_text(user_input, speak=speak)
         except Exception:
             continue
+        if engine.should_shutdown:
+            break
 
 
 def _run_wake_word_loop(engine: JuneEngine, speak: bool) -> None:
@@ -119,23 +121,25 @@ def _run_wake_word_loop(engine: JuneEngine, speak: bool) -> None:
     engine.ensure_wake_word_ready(speak=speak, on_status=print)
     print(
         "Mode wake word aktif. Panggil 'Hey June', 'Hai June', atau 'Halo June'. "
-        "Tekan Ctrl+C untuk berhenti."
+        "Bilang 'Matikan June' atau tekan Ctrl+C untuk berhenti."
     )
 
-    while True:
+    while not engine.should_shutdown:
         try:
-            engine.run_wake_session(speak=speak)
+            keep_running = engine.run_wake_session(speak=speak)
+            if not keep_running or engine.should_shutdown:
+                break
         except Exception:
             continue
 
 
 def _run_voice_loop(engine: JuneEngine, continuous: bool, speak: bool) -> None:
     if continuous:
-        print("Mode suara berkelanjutan aktif. Tekan Ctrl+C untuk berhenti.")
+        print("Mode suara berkelanjutan aktif. Bilang 'Matikan June' atau tekan Ctrl+C untuk berhenti.")
     else:
         print("Mode suara aktif. Tekan Enter untuk bicara, atau ketik 'q' lalu Enter untuk keluar.")
 
-    while True:
+    while not engine.should_shutdown:
         if not continuous:
             cmd = input("\nTekan [Enter] untuk bicara (atau 'q' untuk keluar): ").strip().lower()
             if cmd in {"q", "quit", "exit"}:
@@ -143,6 +147,8 @@ def _run_voice_loop(engine: JuneEngine, continuous: bool, speak: bool) -> None:
 
         try:
             result = engine.listen_and_respond(speak=speak)
+            if engine.should_shutdown:
+                break
             if result is None and not continuous:
                 print("[June] Tidak ada suara yang terdeteksi. Coba lagi ya.")
         except Exception:
@@ -165,8 +171,11 @@ def main() -> int:
         print(f"Konfigurasi belum siap: {exc}", file=sys.stderr)
         return 1
 
+    clear_shutdown_request()
+
     engine = JuneEngine(
         tools=get_registered_tools(),
+        shutdown_check=is_shutdown_requested,
         on_state_change=_on_state_change,
         on_wake_word=_on_wake_word,
         on_user_text=None if args.text else _on_user_text,
@@ -184,6 +193,8 @@ def main() -> int:
             _run_voice_loop(engine=engine, continuous=True, speak=speak)
         else:
             _run_wake_word_loop(engine=engine, speak=speak)
+        if engine.should_shutdown:
+            print("\nJune dimatikan. Sampai ketemu lagi!")
     except KeyboardInterrupt:
         print("\nJune dimatikan. Sampai ketemu lagi!")
     finally:

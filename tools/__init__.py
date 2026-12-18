@@ -37,6 +37,7 @@ default_registry = ToolRegistry()
 
 # Muat seluruh modul tool bawaan agar otomatis terdaftar di default_registry
 from tools import system_ops as _system_ops  # noqa: E402, F401
+from tools.system_ops import clear_shutdown_request, is_shutdown_requested  # noqa: E402
 
 
 def get_registered_tools() -> list[Callable[..., object]]:
@@ -44,4 +45,10 @@ def get_registered_tools() -> list[Callable[..., object]]:
     return default_registry.get_tools()
 
 
-__all__ = ["ToolRegistry", "default_registry", "get_registered_tools"]
+__all__ = [
+    "ToolRegistry",
+    "clear_shutdown_request",
+    "default_registry",
+    "get_registered_tools",
+    "is_shutdown_requested",
+]

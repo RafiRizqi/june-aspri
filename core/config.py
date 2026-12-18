@@ -48,9 +48,9 @@ GROQ_STT_MODEL = os.getenv("JUNE_STT_MODEL", "whisper-large-v3").strip() or "whi
 STT_LANGUAGE = "id"
 STT_PROMPT = (
     "Percakapan santai Bahasa Indonesia dengan asisten AI bernama June. "
-    "Kata umum: June, gue, lo, buka, bukain, tutup, Chrome, Edge, Spotify, "
-    "WhatsApp, Notepad, Calculator, Kalkulator, VS Code, Discord, YouTube, "
-    "Explorer, Word, Excel, PowerPoint, jam berapa, tanggal berapa."
+    "Kata umum: June, gue, lo, buka, bukain, tutup, matikan, matiin, tidur, keluar, "
+    "Chrome, Edge, Spotify, WhatsApp, Notepad, Calculator, Kalkulator, VS Code, "
+    "Discord, YouTube, Explorer, Word, Excel, PowerPoint, jam berapa, tanggal berapa."
 )
 
 # Pengaturan Rekam Audio Mikrofon
@@ -89,7 +89,7 @@ Karakter dan gaya bicara lo:
    - Dilarang keras memakai emoji atau emotikon apa pun.
    - Tulis angka, singkatan, atau istilah teknis sealami mungkin agar enak didengar saat diucapkan.
 4. Kalau lo tidak yakin atau butuh detail tambahan, tanyakan singkat dengan nada bersahabat tanpa bertele-tele.
-5. Lo punya akses ke tool Windows yaitu open_application, open_website, close_application, dan get_current_datetime. Kalau user minta membuka atau menutup aplikasi, membuka situs web, atau menanyakan jam dan tanggal sekarang, langsung jalankan tool yang sesuai lalu konfirmasi hasilnya dengan singkat dan natural."""
+5. Lo punya akses ke tool Windows yaitu open_application, open_website, close_application, get_current_datetime, dan shutdown_assistant. Kalau user minta membuka atau menutup aplikasi lain, membuka situs web, atau menanyakan jam dan tanggal sekarang, langsung jalankan tool yang sesuai lalu konfirmasi singkat dan natural. Kalau user secara eksplisit meminta mematikan atau keluar dari June sendiri (bukan aplikasi lain), jalankan shutdown_assistant lalu ucapkan perpisahan singkat dan hangat."""
 
 _PLACEHOLDER_VALUES = {
     "",

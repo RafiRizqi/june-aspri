@@ -15,6 +15,7 @@
   - `open_website` — Membuka situs populer atau URL di browser default.
   - `close_application` — Menutup aplikasi secara aman (`taskkill /IM`) dengan proteksi terhadap proses sistem vital.
   - `get_current_datetime` — Membaca hari, tanggal, dan jam lokal Windows saat ini.
+  - `shutdown_assistant` — Mematikan June secara bersih lewat perintah suara (misalnya *"Matikan June"* atau *"Keluar dari program"*).
 - **Siap UI:** `JuneEngine` di `core/__init__.py` mengekspos `AssistantState` dan callback (`on_state_change`, `on_user_text`, `on_assistant_text`, `on_error`) tanpa memanggil `print()` di dalam modul `core/`.
 
 ## Struktur Folder
@@ -85,6 +86,8 @@ python main.py --text --silent
 # Lihat daftar mikrofon yang terdeteksi
 python main.py --list-devices
 ```
+
+Untuk mematikan June, cukup tekan **`Ctrl + C`** di terminal atau ucapkan perintah suara seperti *"Matikan June"* / *"Keluar dari program"*.
 
 ## Lisensi
 
