@@ -25,6 +25,9 @@ def _get_float_env(name: str, default: float) -> float:
 # Path penyimpanan lokal
 DB_PATH = BASE_DIR / "june_memory.db"
 LOGS_DIR = BASE_DIR / "logs"
+MODELS_DIR = BASE_DIR / "models"
+CACHE_DIR = BASE_DIR / "cache"
+ACK_CACHE_DIR = CACHE_DIR / "ack"
 
 # API Keys (Free Tier)
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
@@ -65,6 +68,14 @@ AMBIENT_CALIBRATION_SECONDS = 0.25
 TTS_VOICE = os.getenv("JUNE_TTS_VOICE", "id-ID-GadisNeural").strip() or "id-ID-GadisNeural"
 TTS_RATE = os.getenv("JUNE_TTS_RATE", "+5%").strip() or "+5%"
 TTS_PITCH = os.getenv("JUNE_TTS_PITCH", "+0Hz").strip() or "+0Hz"
+
+# Pengaturan Wake Word Offline (Vosk) & Interaksi Hands-Free
+VOSK_MODEL_NAME = "vosk-model-small-en-us-0.15"
+VOSK_MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+WAKE_PHRASES: tuple[str, ...] = ("hey june", "hi june", "hello june", "halo june")
+ACK_PHRASES: tuple[str, ...] = ("Iya?", "Kenapa?", "Yo, gimana?")
+FOLLOW_UP_TIMEOUT = _get_float_env("JUNE_FOLLOW_UP_TIMEOUT", 6.0)
+POST_SPEAK_COOLDOWN = _get_float_env("JUNE_POST_SPEAK_COOLDOWN", 0.25)
 
 # System Prompt Persona June
 SYSTEM_PROMPT = """Lo adalah June, asisten pribadi AI berbasis desktop di Windows.

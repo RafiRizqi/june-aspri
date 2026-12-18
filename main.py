@@ -10,6 +10,7 @@ from core import AssistantState, Ear, JuneEngine, validate_config
 from tools import get_registered_tools
 
 _STATE_LABELS = {
+    AssistantState.STANDBY: "[June] Standby — panggil 'Hey June', 'Hai June', atau 'Halo June'...",
     AssistantState.LISTENING: "[June] Mendengarkan...",
     AssistantState.TRANSCRIBING: "[June] Mengubah suara ke teks...",
     AssistantState.THINKING: "[June] Lagi mikir...",
@@ -31,9 +32,14 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         description="June - Asisten Pribadi AI Desktop Headless (Free Tier)"
     )
     parser.add_argument(
+        "--ptt",
+        action="store_true",
+        help="Mode tekan Enter setiap giliran sebelum bicara (push-to-trigger).",
+    )
+    parser.add_argument(
         "--continuous",
         action="store_true",
-        help="Mode suara berkelanjutan tanpa perlu menekan Enter setiap giliran.",
+        help="Mode suara berkelanjutan tanpa wake word dan tanpa menekan Enter.",
     )
     parser.add_argument(
         "--text",
@@ -78,6 +84,10 @@ def _on_state_change(state: AssistantState) -> None:
         print(label)
 
 
+def _on_wake_word(phrase: str) -> None:
+    print(f"[June] Terpanggil ({phrase})!")
+
+
 def _on_user_text(text: str) -> None:
     print(f"Lo   : {text}")
 
@@ -100,6 +110,21 @@ def _run_text_loop(engine: JuneEngine, speak: bool) -> None:
             break
         try:
             engine.process_text(user_input, speak=speak)
+        except Exception:
+            continue
+
+
+def _run_wake_word_loop(engine: JuneEngine, speak: bool) -> None:
+    print("Menyiapkan mode wake word offline...")
+    engine.ensure_wake_word_ready(speak=speak, on_status=print)
+    print(
+        "Mode wake word aktif. Panggil 'Hey June', 'Hai June', atau 'Halo June'. "
+        "Tekan Ctrl+C untuk berhenti."
+    )
+
+    while True:
+        try:
+            engine.run_wake_session(speak=speak)
         except Exception:
             continue
 
@@ -143,6 +168,7 @@ def main() -> int:
     engine = JuneEngine(
         tools=get_registered_tools(),
         on_state_change=_on_state_change,
+        on_wake_word=_on_wake_word,
         on_user_text=None if args.text else _on_user_text,
         on_assistant_text=_on_assistant_text,
         on_error=_on_error,
@@ -152,8 +178,12 @@ def main() -> int:
     try:
         if args.text:
             _run_text_loop(engine=engine, speak=speak)
+        elif args.ptt:
+            _run_voice_loop(engine=engine, continuous=False, speak=speak)
+        elif args.continuous:
+            _run_voice_loop(engine=engine, continuous=True, speak=speak)
         else:
-            _run_voice_loop(engine=engine, continuous=args.continuous, speak=speak)
+            _run_wake_word_loop(engine=engine, speak=speak)
     except KeyboardInterrupt:
         print("\nJune dimatikan. Sampai ketemu lagi!")
     finally:

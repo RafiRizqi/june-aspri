@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
+import time
 from collections.abc import Callable
 from enum import Enum
 
 from core import config
 from core.brain import Brain
-from core.config import validate_config
+from core.config import FOLLOW_UP_TIMEOUT, POST_SPEAK_COOLDOWN, validate_config
 from core.ear import Ear
 from core.memory import Memory
 from core.mouth import Mouth
+from core.wakeword import WakeWordDetector
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +24,7 @@ class AssistantState(str, Enum):
     """Status siklus kerja asisten yang mudah disambungkan ke UI di masa depan."""
 
     IDLE = "idle"
+    STANDBY = "standby"
     LISTENING = "listening"
     TRANSCRIBING = "transcribing"
     THINKING = "thinking"
@@ -37,8 +41,12 @@ class JuneEngine:
         ear: Ear | None = None,
         brain: Brain | None = None,
         mouth: Mouth | None = None,
+        wakeword: WakeWordDetector | None = None,
         tools: list[Callable[..., object]] | None = None,
+        follow_up_timeout: float = FOLLOW_UP_TIMEOUT,
+        post_speak_cooldown: float = POST_SPEAK_COOLDOWN,
         on_state_change: Callable[[AssistantState], None] | None = None,
+        on_wake_word: Callable[[str], None] | None = None,
         on_user_text: Callable[[str], None] | None = None,
         on_assistant_text: Callable[[str], None] | None = None,
         on_error: Callable[[Exception], None] | None = None,
@@ -47,12 +55,38 @@ class JuneEngine:
         self.ear = ear or Ear()
         self.brain = brain or Brain(memory=self.memory, tools=tools)
         self.mouth = mouth or Mouth()
+        self.wakeword = wakeword
+        self.follow_up_timeout = follow_up_timeout
+        self.post_speak_cooldown = post_speak_cooldown
 
         self._on_state_change = on_state_change
+        self._on_wake_word = on_wake_word
         self._on_user_text = on_user_text
         self._on_assistant_text = on_assistant_text
         self._on_error = on_error
         self.state = AssistantState.IDLE
+
+    def ensure_wake_word_ready(
+        self,
+        speak: bool = True,
+        on_status: Callable[[str], None] | None = None,
+    ) -> None:
+        """Siapkan model wake word lokal dan cache suara sahutan sebelum standby."""
+        if self.wakeword is None:
+            self.wakeword = WakeWordDetector(on_status=on_status)
+        self.wakeword.load_model()
+        if speak:
+            self.mouth.ensure_ack_cache()
+
+    def wait_for_wake_word(self, stop_event: threading.Event | None = None) -> str | None:
+        """Masuk ke mode standby dan tunggu hingga frasa panggilan terdeteksi."""
+        if self.wakeword is None:
+            self.wakeword = WakeWordDetector()
+        self._set_state(AssistantState.STANDBY)
+        phrase = self.wakeword.wait_for_wake_word(stop_event=stop_event)
+        if phrase is not None and self._on_wake_word is not None:
+            self._on_wake_word(phrase)
+        return phrase
 
     def _set_state(self, new_state: AssistantState) -> None:
         self.state = new_state
@@ -114,11 +148,15 @@ class JuneEngine:
             self._emit_error(exc)
             raise
 
-    def listen_and_respond(self, speak: bool = True) -> tuple[str, str] | None:
+    def listen_and_respond(
+        self,
+        speak: bool = True,
+        start_speech_timeout: float | None = None,
+    ) -> tuple[str, str] | None:
         """Jalankan satu siklus penuh suara: rekam -> STT -> Gemini -> TTS."""
         try:
             self._set_state(AssistantState.LISTENING)
-            audio_path = self.ear.record_audio()
+            audio_path = self.ear.record_audio(start_speech_timeout=start_speech_timeout)
             if audio_path is None:
                 self._set_state(AssistantState.IDLE)
                 return None
@@ -140,6 +178,8 @@ class JuneEngine:
             if speak:
                 self._set_state(AssistantState.SPEAKING)
                 self.mouth.speak(reply)
+                if self.post_speak_cooldown > 0:
+                    time.sleep(self.post_speak_cooldown)
 
             self._set_state(AssistantState.IDLE)
             return user_text, reply
@@ -147,11 +187,17 @@ class JuneEngine:
             self._emit_error(exc)
             raise
 
-    async def listen_and_respond_async(self, speak: bool = True) -> tuple[str, str] | None:
+    async def listen_and_respond_async(
+        self,
+        speak: bool = True,
+        start_speech_timeout: float | None = None,
+    ) -> tuple[str, str] | None:
         """Versi async dari listen_and_respond untuk integrasi UI atau daemon."""
         try:
             self._set_state(AssistantState.LISTENING)
-            audio_path = await asyncio.to_thread(self.ear.record_audio)
+            audio_path = await asyncio.to_thread(
+                self.ear.record_audio, None, None, start_speech_timeout
+            )
             if audio_path is None:
                 self._set_state(AssistantState.IDLE)
                 return None
@@ -173,12 +219,42 @@ class JuneEngine:
             if speak:
                 self._set_state(AssistantState.SPEAKING)
                 await self.mouth.speak_async(reply)
+                if self.post_speak_cooldown > 0:
+                    await asyncio.sleep(self.post_speak_cooldown)
 
             self._set_state(AssistantState.IDLE)
             return user_text, reply
         except Exception as exc:
             self._emit_error(exc)
             raise
+
+    def run_wake_session(
+        self,
+        speak: bool = True,
+        stop_event: threading.Event | None = None,
+    ) -> bool:
+        """Tunggu wake word, sahuti instan, lalu layani perintah beserta jendela lanjut obrolan."""
+        phrase = self.wait_for_wake_word(stop_event=stop_event)
+        if phrase is None:
+            return False
+
+        if speak:
+            self._set_state(AssistantState.SPEAKING)
+            ack_phrase = self.mouth.play_ack()
+            if ack_phrase and self._on_assistant_text is not None:
+                self._on_assistant_text(ack_phrase)
+            if self.post_speak_cooldown > 0:
+                time.sleep(self.post_speak_cooldown)
+
+        is_first_turn = True
+        while stop_event is None or not stop_event.is_set():
+            timeout = self.ear.start_speech_timeout if is_first_turn else self.follow_up_timeout
+            result = self.listen_and_respond(speak=speak, start_speech_timeout=timeout)
+            if result is None:
+                break
+            is_first_turn = False
+
+        return True
 
     def shutdown(self) -> None:
         """Lepaskan seluruh resource audio saat engine dimatikan."""
@@ -194,6 +270,7 @@ __all__ = [
     "JuneEngine",
     "Memory",
     "Mouth",
+    "WakeWordDetector",
     "config",
     "validate_config",
 ]

@@ -123,11 +123,15 @@ class Ear:
         self,
         output_path: Path | None = None,
         on_speech_start: Callable[[], None] | None = None,
+        start_speech_timeout: float | None = None,
     ) -> Path | None:
         """Rekam suara dari mikrofon hingga jeda senyap terdeteksi.
 
         Mengembalikan Path file WAV sementara, atau None jika tidak ada suara terdeteksi.
         """
+        effective_timeout = (
+            self.start_speech_timeout if start_speech_timeout is None else start_speech_timeout
+        )
         chunk_duration = 0.1
         blocksize = max(1, int(self.sample_rate * chunk_duration))
         pre_buffer_len = max(1, int(PRE_SPEECH_BUFFER_SECONDS / chunk_duration))
@@ -164,7 +168,7 @@ class Ear:
                 try:
                     chunk = audio_queue.get(timeout=0.5)
                 except queue.Empty:
-                    if not speech_started and (time.monotonic() - wait_start) >= self.start_speech_timeout:
+                    if not speech_started and (time.monotonic() - wait_start) >= effective_timeout:
                         return None
                     continue
 
@@ -179,7 +183,7 @@ class Ear:
                             noise_floor = float(np.median(ambient_samples))
                             dynamic_threshold = max(self.silence_threshold, min(noise_floor * 2.2, 0.08))
                             logger.debug("Ambang suara adaptif: %.4f (noise=%.4f)", dynamic_threshold, noise_floor)
-                        if (time.monotonic() - wait_start) >= self.start_speech_timeout:
+                        if (time.monotonic() - wait_start) >= effective_timeout:
                             return None
                         continue
 
@@ -197,7 +201,7 @@ class Ear:
                         last_speech_idx = len(recorded_chunks) - 1
                         if on_speech_start is not None:
                             on_speech_start()
-                    elif (time.monotonic() - wait_start) >= self.start_speech_timeout:
+                    elif (time.monotonic() - wait_start) >= effective_timeout:
                         return None
                     continue
 
@@ -264,9 +268,16 @@ class Ear:
                 except OSError as exc:
                     logger.warning("Gagal menghapus file audio sementara %s: %s", target, exc)
 
-    def listen(self, on_speech_start: Callable[[], None] | None = None) -> str:
+    def listen(
+        self,
+        on_speech_start: Callable[[], None] | None = None,
+        start_speech_timeout: float | None = None,
+    ) -> str:
         """Rekam suara dari mikrofon dan langsung ubah menjadi teks."""
-        audio_path = self.record_audio(on_speech_start=on_speech_start)
+        audio_path = self.record_audio(
+            on_speech_start=on_speech_start,
+            start_speech_timeout=start_speech_timeout,
+        )
         if audio_path is None:
             return ""
         return self.transcribe(audio_path, cleanup=True)

@@ -4,6 +4,8 @@
 
 ## Fitur Utama
 
+- **Wake Word Offline — Vosk (`vosk-model-small-en-us-0.15`):** Mode standby 100% lokal dan gratis (tanpa API key tambahan & kuota Groq 0 saat diam). Cukup panggil **"Hey June"**, **"Hai June"**, atau **"Halo June"** — June otomatis menyahut instan pakai audio ter-cache lalu mendengar perintahmu. Model (~39 MB) diunduh otomatis sekali ke `models/`.
+- **Jendela Lanjut Obrolan (`6 detik`):** Setelah June menjawab, kamu bisa langsung menyambung obrolan tanpa memanggil nama lagi; jika diam 6 detik, June kembali ke mode standby.
 - **Pendengaran (STT) — Groq Whisper (`whisper-large-v3`):** Rekam suara mikrofon dengan deteksi jeda senyap adaptif, kalibrasi noise ruangan, buffer pra-ucap `0.5s`, pemangkasan jeda akhir, normalisasi sinyal, dan *prompt* konteks Bahasa Indonesia.
 - **Otak (LLM) — Google Gemini (`gemini-3.1-flash-lite`):** Menggunakan `google-genai` SDK (`chats.create` + `thinking_level="MINIMAL"`) untuk respons cepat dan persona santai (lo/gue) yang bersih dari simbol markdown atau emoji agar natural dibacakan TTS.
 - **Suara (TTS) — Edge-TTS (`id-ID-GadisNeural`) + `pygame`:** Sintesis suara Bahasa Indonesia natural secara asinkron dengan pembersihan otomatis file `.mp3` sementara setelah selesai diputar.
@@ -20,7 +22,7 @@
 ```text
 june-aspri/
 ├── .env.example          # Template GEMINI_API_KEY, GROQ_API_KEY, dan opsi konfigurasi
-├── .gitignore            # Abaikan venv/, .env, __pycache__/, *.wav, *.mp3, *.db, logs/
+├── .gitignore            # Abaikan venv/, .env, __pycache__/, *.wav, *.mp3, *.db, logs/, models/, cache/
 ├── LICENSE               # Lisensi MIT
 ├── README.md             # Dokumentasi proyek
 ├── requirements.txt      # Daftar dependency Python
@@ -28,9 +30,10 @@ june-aspri/
 ├── core/
 │   ├── __init__.py       # Facade JuneEngine & enum AssistantState
 │   ├── config.py         # Load env, konstanta model/audio, dan system prompt June
+│   ├── wakeword.py       # Deteksi wake word offline via Vosk
 │   ├── ear.py            # Rekam audio mikrofon + praproses + Groq Whisper STT
 │   ├── brain.py          # Integrasi Google Gemini API + riwayat percakapan
-│   ├── mouth.py          # Async Edge-TTS + playback pygame
+│   ├── mouth.py          # Async Edge-TTS + cache sahutan instan + playback pygame
 │   └── memory.py         # SQLite (june_memory.db) + log harian Markdown
 └── tools/
     ├── __init__.py       # Registry tool modular untuk Gemini
@@ -64,10 +67,13 @@ Variabel opsional seperti `JUNE_GEMINI_MODEL`, `JUNE_STT_MODEL`, `JUNE_TTS_VOICE
 ## Cara Menjalankan
 
 ```powershell
-# Mode suara (tekan Enter untuk mulai bicara, otomatis berhenti saat senyap)
+# Default: Mode wake word hands-free (panggil "Hey June" / "Hai June" / "Halo June")
 python main.py
 
-# Mode suara berkelanjutan (hands-free)
+# Mode tekan Enter sebelum bicara (push-to-trigger)
+python main.py --ptt
+
+# Mode suara berkelanjutan tanpa wake word
 python main.py --continuous
 
 # Mode input teks lewat terminal (tetap dijawab dengan suara)

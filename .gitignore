@@ -24,6 +24,10 @@ __pycache__/
 # Daily conversation logs
 logs/
 
+# Local offline models & audio cache
+models/
+cache/
+
 # OS metadata
 .DS_Store
 Thumbs.db
