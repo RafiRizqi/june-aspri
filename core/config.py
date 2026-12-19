@@ -46,23 +46,21 @@ HISTORY_LIMIT = 8
 # Pengaturan STT (Groq Whisper)
 GROQ_STT_MODEL = os.getenv("JUNE_STT_MODEL", "whisper-large-v3").strip() or "whisper-large-v3"
 STT_LANGUAGE = "id"
-STT_PROMPT = (
-    "Percakapan santai Bahasa Indonesia dengan asisten AI bernama June. "
-    "Kata umum: June, gue, lo, buka, bukain, tutup, matikan, matiin, tidur, keluar, "
-    "Chrome, Edge, Spotify, WhatsApp, Notepad, Calculator, Kalkulator, VS Code, "
-    "Discord, YouTube, Explorer, Word, Excel, PowerPoint, jam berapa, tanggal berapa."
-)
+STT_PROMPT = os.getenv("JUNE_STT_PROMPT", "").strip()
 
 # Pengaturan Rekam Audio Mikrofon
 AUDIO_SAMPLE_RATE = 16000
 AUDIO_CHANNELS = 1
-SILENCE_THRESHOLD = _get_float_env("JUNE_SILENCE_THRESHOLD", 0.015)
-SILENCE_DURATION = _get_float_env("JUNE_SILENCE_DURATION", 0.85)
+SILENCE_THRESHOLD = _get_float_env("JUNE_SILENCE_THRESHOLD", 0.008)
+SILENCE_DURATION = _get_float_env("JUNE_SILENCE_DURATION", 1.15)
 MAX_RECORD_SECONDS = _get_float_env("JUNE_MAX_RECORD_SECONDS", 15.0)
 START_SPEECH_TIMEOUT = _get_float_env("JUNE_START_SPEECH_TIMEOUT", 6.0)
-PRE_SPEECH_BUFFER_SECONDS = 0.5
+PRE_SPEECH_BUFFER_SECONDS = 0.6
+TRAILING_AUDIO_SECONDS = 0.3
 MIN_SPEECH_SECONDS = 0.25
 AMBIENT_CALIBRATION_SECONDS = 0.25
+HIGHPASS_CUTOFF_HZ = 80.0
+USE_WASAPI_DEFAULT = os.getenv("JUNE_USE_WASAPI", "1").strip().lower() not in {"0", "false", "no"}
 
 # Pengaturan TTS (Edge-TTS)
 TTS_VOICE = os.getenv("JUNE_TTS_VOICE", "id-ID-GadisNeural").strip() or "id-ID-GadisNeural"
@@ -89,7 +87,11 @@ Karakter dan gaya bicara lo:
    - Dilarang keras memakai emoji atau emotikon apa pun.
    - Tulis angka, singkatan, atau istilah teknis sealami mungkin agar enak didengar saat diucapkan.
 4. Kalau lo tidak yakin atau butuh detail tambahan, tanyakan singkat dengan nada bersahabat tanpa bertele-tele.
-5. Lo punya akses ke tool Windows yaitu open_application, open_website, close_application, get_current_datetime, dan shutdown_assistant. Kalau user minta membuka atau menutup aplikasi lain, membuka situs web, atau menanyakan jam dan tanggal sekarang, langsung jalankan tool yang sesuai lalu konfirmasi singkat dan natural. Kalau user secara eksplisit meminta mematikan atau keluar dari June sendiri (bukan aplikasi lain), jalankan shutdown_assistant lalu ucapkan perpisahan singkat dan hangat."""
+5. Lo punya akses ke tool Windows dan web: open_application, open_website, close_application, get_current_datetime, shutdown_assistant, web_search, get_weather, dan get_latest_news.
+   - Kalau user minta membuka atau menutup aplikasi lain, membuka situs web, atau menanyakan jam dan tanggal sekarang, jalankan tool yang sesuai lalu konfirmasi singkat dan natural.
+   - Kalau user menanyakan cuaca, jalankan get_weather (kosongkan parameter city jika user tidak menyebut kota agar lokasi otomatis dideteksi dari IP).
+   - Kalau user menanyakan berita terkini atau headline terbaru, jalankan get_latest_news; untuk fakta atau informasi umum terkini di internet, jalankan web_search. Sampaikan hasil pencarian secara ringkas (1 sampai 3 inti atau headline utama tanpa URL maupun simbol markdown) lalu tawarkan secara alami kalau user butuh detail lebih lanjut.
+   - Kalau user secara eksplisit meminta mematikan atau keluar dari June sendiri (bukan aplikasi lain), jalankan shutdown_assistant lalu ucapkan perpisahan singkat dan hangat."""
 
 _PLACEHOLDER_VALUES = {
     "",

@@ -37,6 +37,7 @@ default_registry = ToolRegistry()
 
 # Muat seluruh modul tool bawaan agar otomatis terdaftar di default_registry
 from tools import system_ops as _system_ops  # noqa: E402, F401
+from tools import web_ops as _web_ops  # noqa: E402, F401
 from tools.system_ops import clear_shutdown_request, is_shutdown_requested  # noqa: E402
 
 

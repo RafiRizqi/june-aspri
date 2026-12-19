@@ -57,6 +57,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Tampilkan daftar mikrofon yang terdeteksi lalu keluar.",
     )
     parser.add_argument(
+        "--mic-test",
+        action="store_true",
+        help="Rekam satu kalimat uji mikrofon dan tampilkan hasil STT beserta metrik kepercayaan.",
+    )
+    parser.add_argument(
         "--debug",
         action="store_true",
         help="Aktifkan log debug detail.",
@@ -72,10 +77,41 @@ def _print_input_devices() -> None:
 
     print("Daftar mikrofon yang tersedia:")
     for dev in devices:
+        api = f" [{dev['hostapi']}]" if dev.get("hostapi") else ""
         print(
-            f"  [{dev['index']}] {dev['name']} "
+            f"  [{dev['index']}] {dev['name']}{api} "
             f"(channel: {dev['channels']}, sample rate: {int(dev['default_samplerate'])} Hz)"
         )
+
+
+def _run_mic_test() -> int:
+    try:
+        validate_config()
+    except ValueError as exc:
+        print(f"Konfigurasi belum siap: {exc}", file=sys.stderr)
+        return 1
+
+    ear = Ear()
+    _, capture_rate, label = ear.get_capture_info()
+    print(f"Device aktif : {label}")
+    print(f"Sample rate  : {capture_rate} Hz -> di-resample ke {ear.sample_rate} Hz")
+    print(f"Model STT    : {ear.model} (bahasa: {ear.language})")
+    print("\nSilakan ucapkan satu kalimat uji setelah ini...")
+
+    audio_path = ear.record_audio(on_speech_start=lambda: print("[Mikrofon] Suara terdeteksi, merekam..."))
+    if audio_path is None:
+        print("[Mikrofon] Tidak ada suara yang cukup jelas terdeteksi.")
+        return 1
+
+    print("[STT] Mengirim ke Groq Whisper...")
+    text, metrics = ear.transcribe_with_metrics(audio_path, cleanup=True)
+    print(f"Transkrip    : {text or '(kosong / terfilter sebagai noise)'}")
+    print(
+        f"Metrik       : no_speech_prob={metrics['no_speech_prob']}, "
+        f"avg_logprob={metrics['avg_logprob']}, "
+        f"segments={int(metrics['segments_kept'])}/{int(metrics['segments_total'])}"
+    )
+    return 0
 
 
 def _on_state_change(state: AssistantState) -> None:
@@ -164,6 +200,9 @@ def main() -> int:
     if args.list_devices:
         _print_input_devices()
         return 0
+
+    if args.mic_test:
+        return _run_mic_test()
 
     try:
         validate_config()
